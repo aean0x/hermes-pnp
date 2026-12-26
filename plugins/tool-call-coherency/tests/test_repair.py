@@ -726,5 +726,35 @@ class TestEndToEndWorkbenchCall(unittest.TestCase):
         self.assertIsNone(tsv.validate_deferred_call_args(name, resolved))
 
 
+    def test_bridge_two_arg_call_reaches_the_patched_resolver(self):
+        """The managed dispatch calls ``resolve_underlying_call(args, session_tool_names)``.
+
+        A one-argument ``_patched_resolve`` made every bridged ``tool_call`` die with
+        ``TypeError: _patched_resolve() takes 1 positional argument but 2 were given``
+        before the call could run — the batch never dispatched. Mirror the caller's shape.
+        """
+        ts, tsv = self._hermes_modules()
+        self._fake_registry(WORKBENCH_FLAT)
+        args = json.loads(json.dumps(HOISTED_WORKBENCH))
+        name, resolved, err = ts.resolve_underlying_call(args, ts.session_tool_names([]))
+        self.assertIsNone(err)
+        self.assertEqual(name, "mcp__composio__COMPOSIO_REMOTE_WORKBENCH")
+        self.assertEqual(resolved["code_to_execute"],
+                         HOISTED_WORKBENCH["calls"][0]["arguments"]["code_to_execute"])
+        self.assertIsNone(tsv.validate_deferred_call_args(name, resolved))
+
+    def test_bridge_call_threads_the_session_names_into_the_error(self):
+        """The second argument must reach the upstream resolver, not be dropped.
+
+        A core tool absent from the session reports *unavailable* when the session names
+        arrive, and "call it directly" when they do not — the difference threading buys.
+        """
+        ts, _ = self._hermes_modules()
+        self._fake_registry()  # nothing registered: no plugin fallback can claim the name
+        _, _, err = ts.resolve_underlying_call(
+            {"calls": [{"name": "clarify", "arguments": {}}]}, frozenset())
+        self.assertIn("not available in this execution context", err)
+
+
 if __name__ == "__main__":
     unittest.main()

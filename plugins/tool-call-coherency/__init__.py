@@ -41,7 +41,7 @@ import logging
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 log = logging.getLogger("hermes.plugins.tool_call_coherency")
 
@@ -746,7 +746,8 @@ def _install_patches() -> None:
             return json.dumps(json.loads(repaired, strict=False), separators=(",", ":"))
         return _orig_repair(raw_args, tool_name)
 
-    def _patched_resolve(function_args: Dict[str, Any]):
+    def _patched_resolve(function_args: Dict[str, Any],
+                         session_tool_names: Optional[Iterable[str]] = None):
         cleaned, peels = _peel_nested_bridge(function_args or {}, bridge)
         _note("unwrap_nest", peels, "unwrapped nested bridge x%d")
         _note("entry_heal", heal_bridge_entries(cleaned))
@@ -766,8 +767,10 @@ def _install_patches() -> None:
                 log.info("tool-call-coherency: skill %r → skill_view", name)
                 return "skill_view", {"name": name}, None
 
-        # Original path (true deferred MCP after peel)
-        u_name, u_args, err = _orig_resolve(cleaned)
+        # Original path (true deferred MCP after peel). The managed bridge dispatch
+        # (model_tools) passes the session's tool names positionally; thread them so an
+        # unavailable core tool reports *unavailable*, not "call it directly".
+        u_name, u_args, err = _orig_resolve(cleaned, session_tool_names)
         if err is None and u_name:
             return u_name, u_args, None
 
